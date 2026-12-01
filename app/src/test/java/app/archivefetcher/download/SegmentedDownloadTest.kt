@@ -13,6 +13,7 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -38,7 +39,8 @@ class SegmentedDownloadTest {
     @Volatile private var mode = Mode.Normal
     private val throttled = AtomicInteger()
 
-    private enum class Mode { Normal, IgnoreRange, WrongTotal, Throttle, Forbidden }
+    private enum class Mode { Normal, IgnoreRange, WrongTotal, Throttle, Forbidden, DropOnce }
+    private val dropped = AtomicInteger()
 
     @Before
     fun start() {
@@ -55,6 +57,10 @@ class SegmentedDownloadTest {
                         MockResponse().setResponseCode(429).setHeader("Retry-After", "0")
                     } else slice(from, to, data.size)
                     Mode.WrongTotal -> slice(from, to, data.size + 1)
+                    // The server closes the connection half way through one part, once.
+                    Mode.DropOnce -> if (dropped.getAndIncrement() == 0) {
+                        slice(from, to, data.size).setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
+                    } else slice(from, to, data.size)
                     Mode.Normal -> slice(from, to, data.size)
                 }
             }
@@ -90,10 +96,36 @@ class SegmentedDownloadTest {
         }
     }
 
-    private suspend fun fetchInto(target: File, initial: List<Long>, hooks: SegmentHooks = Recorder()) {
+    private suspend fun fetchInto(target: File, initial: List<Long>, hooks: SegmentHooks = Recorder(), shared: Int = 4) {
         FileSink(target).use { sink ->
-            SegmentedDownload(OkHttpClient(), server.url("/file").toString(), data.size.toLong(), initial, sink, Semaphore(4), hooks).run()
+            // No free shared connection is a semaphore whose only permit is already taken.
+            val budget = if (shared == 0) Semaphore(1, acquiredPermits = 1) else Semaphore(shared)
+            SegmentedDownload(OkHttpClient(), server.url("/file").toString(), data.size.toLong(), initial, sink, budget, hooks).run()
         }
+    }
+
+    @Test
+    fun `a part whose connection drops half way is asked again from where it stopped`() = runBlocking {
+        mode = Mode.DropOnce
+        val target = folder.newFile("g.bin")
+        fetchInto(target, SegmentedDownload.freshProgress())
+        assertArrayEquals(data, target.readBytes())
+        assertTrue(ranges.size > 4)
+    }
+
+    @Test
+    fun `with no shared connection free the download still runs on its own one`() = runBlocking {
+        val target = folder.newFile("i.bin")
+        fetchInto(target, SegmentedDownload.freshProgress(), shared = 0)
+        assertArrayEquals(data, target.readBytes())
+    }
+
+    @Test
+    fun `dropped connections count as network trouble worth another try, a cancel does not`() {
+        assertTrue(SegmentedDownload.isTransient(java.io.IOException("unexpected end of stream on https://ia800508.us.archive.org/...")))
+        assertTrue(SegmentedDownload.isTransient(java.io.EOFException("connection closed before the end of the part")))
+        assertFalse(SegmentedDownload.isTransient(java.io.IOException("Canceled")))
+        assertFalse(SegmentedDownload.isTransient(SegmentsUnsupportedException("no ranges")))
     }
 
     @Test

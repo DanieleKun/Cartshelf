@@ -20,7 +20,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.OkHttpClient
@@ -61,9 +60,11 @@ private class ThrottledException(val code: Int, val retryAfterSeconds: Long?) : 
  * together are several times faster than one.
  *
  * The file is cut in [initial].size parts of equal size; [initial] says how many bytes of each are already done.
- * Politeness: at most [MAX_PARALLEL] connections, all of them counted in [budget] together with the other downloads,
- * and fewer after the server says "slow down" (429/503). Anything unexpected ends the run with an exception and the
- * recorded progress, so the caller can resume or fall back to a single connection.
+ * Every download always has one connection of its own, so it starts at once; the extra ones come from [budget],
+ * shared by all downloads, and only while some are free. Fewer are used after the server says "slow down"
+ * (429/503). A part whose connection drops is asked again from where it stopped, a few times, without stopping the
+ * others. Anything else ends the run with an exception and the recorded progress, so the caller can resume or fall
+ * back to a single connection.
  */
 class SegmentedDownload(
     private val client: OkHttpClient,
@@ -100,8 +101,10 @@ class SegmentedDownload(
                 val reporter = launch(Dispatchers.IO) { report() }
                 try {
                     while (true) {
+                        // Extra connections are taken only if free right now: a download never waits for them.
+                        val extra = (1 until width).count { budget.tryAcquire() }
                         try {
-                            pass(width)
+                            pass(1 + extra)
                             break
                         } catch (e: ThrottledException) {
                             if (++throttles > MAX_THROTTLES) throw hooks.throttledError(e.code)
@@ -110,6 +113,8 @@ class SegmentedDownload(
                             hooks.waiting(seconds.toInt())
                             delay(seconds * 1000)
                             hooks.waiting(null)
+                        } finally {
+                            repeat(extra) { budget.release() }
                         }
                     }
                 } finally {
@@ -137,7 +142,7 @@ class SegmentedDownload(
                     for (part in queue) {
                         if (failure.get() != null) break
                         try {
-                            fetch(part)
+                            fetchWithRetries(part, failure)
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Throwable) {
@@ -152,18 +157,34 @@ class SegmentedDownload(
         failure.get()?.let { throw it }
     }
 
-    private suspend fun fetch(part: Int) {
-        budget.withPermit {
-            val from = startOf(part) + written.get(part)
-            val to = startOf(part) + lengthOf(part) - 1
-            if (from > to) return@withPermit
-            val call = client.newCall(Request.Builder().url(url).header("Range", "bytes=$from-$to").build())
-            active.add(call)
+    /**
+     * Fetches a part, asking again from where it stopped when the connection drops (servers close idle or busy
+     * connections, which OkHttp reports as "unexpected end of stream"). Stops retrying once another part failed.
+     */
+    private suspend fun fetchWithRetries(part: Int, failure: AtomicReference<Throwable?>) {
+        var attempt = 0
+        while (true) {
             try {
-                call.awaitResponse().use { response -> receive(part, response, from, to) }
-            } finally {
-                active.remove(call)
+                fetch(part)
+                return
+            } catch (e: IOException) {
+                if (!isTransient(e) || failure.get() != null || ++attempt > PART_RETRIES) throw e
+                currentCoroutineContext().ensureActive()
+                delay(PART_BACKOFF_MS * attempt)
             }
+        }
+    }
+
+    private suspend fun fetch(part: Int) {
+        val from = startOf(part) + written.get(part)
+        val to = startOf(part) + lengthOf(part) - 1
+        if (from > to) return
+        val call = client.newCall(Request.Builder().url(url).header("Range", "bytes=$from-$to").build())
+        active.add(call)
+        try {
+            call.awaitResponse().use { response -> receive(part, response, from, to) }
+        } finally {
+            active.remove(call)
         }
     }
 
@@ -226,6 +247,26 @@ class SegmentedDownload(
     companion object {
         const val SEGMENTS = 4
         const val MAX_PARALLEL = 4
+
+        /** Connections beyond the first one of each download, shared by all of them. */
+        const val SHARED_EXTRA_CONNECTIONS = 6
+
+        private const val PART_RETRIES = 4
+        private const val PART_BACKOFF_MS = 2000L
+
+        /**
+         * Network trouble that asking again usually fixes: a timeout, a dropped or reset connection, a response that
+         * stopped early ("unexpected end of stream"), a lookup that failed for a moment.
+         */
+        fun isTransient(e: IOException): Boolean {
+            if (e is SegmentsUnsupportedException || e is SegmentMismatchException || e is ThrottledException) return false
+            if (e is java.net.SocketTimeoutException || e is java.net.SocketException || e is EOFException ||
+                e is javax.net.ssl.SSLException || e is java.net.UnknownHostException || e is java.net.ProtocolException
+            ) {
+                return true
+            }
+            return e.message.orEmpty().contains("unexpected end of stream", ignoreCase = true) || e.cause is EOFException
+        }
 
         /** Smaller files are not worth the extra requests. */
         const val MIN_BYTES = 32L * 1024 * 1024

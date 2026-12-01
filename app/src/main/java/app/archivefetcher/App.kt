@@ -1,5 +1,6 @@
 package app.archivefetcher
 
+import okhttp3.Dispatcher
 import android.app.Application
 import app.archivefetcher.addon.AddonRepository
 import app.archivefetcher.addon.AddonStore
@@ -43,7 +44,14 @@ class Graph(app: Application) {
 
     /** Every kind of source an addon can point to; the Internet Archive is one of them. */
     val sources = SourceRegistry(archive, listOf(WebSources(client, allowLocalHttp = BuildConfig.DEBUG)))
-    val downloads = DownloadManager(app, client, prefs, texts, DownloadQueueStore(File(app.filesDir, "downloads.json")))
+    /**
+     * Downloads keep their connections open for minutes. On their own request queue they can never fill the shared
+     * one, so game lists, covers and updates still load while big files are coming down.
+     */
+    private val downloadClient = client.newBuilder()
+        .dispatcher(Dispatcher().apply { maxRequests = DOWNLOAD_MAX_REQUESTS; maxRequestsPerHost = DOWNLOAD_MAX_REQUESTS })
+        .build()
+    val downloads = DownloadManager(app, downloadClient, prefs, texts, DownloadQueueStore(File(app.filesDir, "downloads.json")))
     val folders = LibraryFolders(app, prefs)
     val later = LaterStore(File(app.filesDir, "later.json"))
     val index = IndexStore(File(app.filesDir, "index"))
@@ -68,6 +76,8 @@ class Graph(app: Application) {
 
     private companion object {
         const val COVER_CACHE_BYTES = 200L * 1024 * 1024
+        /** 3 downloads × 4 parts, with room for the requests that start a part again. */
+        const val DOWNLOAD_MAX_REQUESTS = 16
     }
 }
 

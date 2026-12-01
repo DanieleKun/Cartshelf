@@ -68,8 +68,8 @@ class DownloadManager(
     /** What interrupts the live connections of each download, so pausing does not wait for a blocked read. */
     private val cancelers = HashMap<String, () -> Unit>()
 
-    /** Connections of every download together; Internet Archive throttles clients that open too many. */
-    private val connections = Semaphore(MAX_CONNECTIONS)
+    /** Extra connections shared by all downloads (each also has one of its own); Internet Archive throttles clients that open too many. */
+    private val connections = Semaphore(SegmentedDownload.SHARED_EXTRA_CONNECTIONS)
 
     /** Downloads that could not use several connections in this run (the server or the folder said no). */
     private val singleOnly: MutableSet<String> = ConcurrentHashMap.newKeySet()
@@ -425,9 +425,7 @@ class DownloadManager(
         else texts.get(R.string.err_login_refused, code, host, methods.joinToString(" + "))
     }
 
-    private fun isTransient(e: IOException) =
-        e is java.net.SocketTimeoutException || e is java.net.SocketException || e is java.io.EOFException ||
-            e is javax.net.ssl.SSLException || e is java.net.UnknownHostException
+    private fun isTransient(e: IOException) = SegmentedDownload.isTransient(e)
 
     /** One pass of requests; throws on network problems and returns once the file is complete. */
     private suspend fun attemptDownload(task: DownloadTask, dir: DocumentFile, part: DocumentFile, self: Job?) {
@@ -531,7 +529,6 @@ class DownloadManager(
 
         /** Unfinished file of a download fetched in parts: its length says nothing about progress, so it is kept apart. */
         private const val SEGMENT_SUFFIX = ".segpart"
-        private const val MAX_CONNECTIONS = 8
         private const val SAVE_DELAY_MS = 500L
         private const val BUFFER_SIZE = 64 * 1024
         private const val PROGRESS_INTERVAL_NS = 300_000_000L
