@@ -25,6 +25,8 @@ data class DownloadTask(
     val extractProgress: Float = 0f,
     /** Human readable status: failure reason, or a waiting note such as a throttling back-off. */
     val message: String? = null,
+    /** Bytes done of each part when the file is fetched over several connections; empty for a single connection. */
+    val segmentDone: List<Long> = emptyList(),
 ) {
     val isActive: Boolean
         get() = state == DownloadState.Queued || state == DownloadState.Running || state == DownloadState.Verifying ||

@@ -133,6 +133,11 @@ class Prefs(context: Context) : UpdateStore {
         get() = sp.getString(KEY_LAYOUT, FrontendLayout.Names.id) ?: FrontendLayout.Names.id
         set(value) = sp.edit { putString(KEY_LAYOUT, value) }
 
+    /** Fetch big files over several connections at once, which is much faster on servers that limit each one. */
+    var multiConnection: Boolean
+        get() = sp.getBoolean(KEY_MULTI_CONNECTION, true)
+        set(value) = sp.edit { putBoolean(KEY_MULTI_CONNECTION, value) }
+
     /** Compare each finished download with the checksum Internet Archive publishes for it. */
     var verifyDownloads: Boolean
         get() = sp.getBoolean(KEY_VERIFY, true)
@@ -202,6 +207,7 @@ class Prefs(context: Context) : UpdateStore {
         private const val KEY_LATER_MODE = "later_mode"
         private const val KEY_LATER_HOUR = "later_hour"
         private const val KEY_VERIFY = "verify_downloads"
+        private const val KEY_MULTI_CONNECTION = "multi_connection"
         private const val KEY_ONBOARDING = "onboarding_done"
         private const val KEY_PARALLEL = "max_parallel"
         private const val KEY_ACCESS = "ia_access"

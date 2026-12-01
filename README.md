@@ -25,6 +25,7 @@ files. You are responsible for the addons you add and for what you download.
 - One library folder with a sub-folder per console, named for ES-DE / ArkOS / ROCKNIX, Batocera / Knulli, or in full
 - Files already in the folder are marked, and can be hidden
 - Parallel downloads that continue with the screen off, pause and resume, optional ZIP extraction, MD5 check
+- Big files are fetched over 4 connections at once (up to several times faster on the Internet Archive); it falls back to one connection when a server or folder cannot do it, and can be turned off
 - Internet Archive account for items that require it: email and password, or the S3 keys for accounts that sign in with Google; stored encrypted on the device
 - No tracking, no analytics, https only
 

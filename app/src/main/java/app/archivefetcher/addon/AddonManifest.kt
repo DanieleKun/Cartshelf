@@ -36,6 +36,10 @@ data class AddonManifest(
     val categories: List<ManifestCategory> = emptyList(),
 ) {
     val consoleCount: Int get() = categories.sumOf { it.consoles.size }
+
+    /** True when at least one collection comes from the Internet Archive. */
+    val usesInternetArchive: Boolean
+        get() = categories.any { category -> category.consoles.any { console -> console.collections.any { it.source.type == SourceTypes.ARCHIVE_ITEM } } }
     val collectionCount: Int get() = categories.sumOf { category -> category.consoles.sumOf { it.collections.size } }
 }
 

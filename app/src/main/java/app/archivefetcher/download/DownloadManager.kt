@@ -19,6 +19,9 @@ import app.archivefetcher.data.SafFiles
 import app.archivefetcher.data.ZipExtractor
 import app.archivefetcher.data.Prefs
 import app.archivefetcher.data.awaitResponse
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.sync.Semaphore
+import okhttp3.Response
 import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -62,7 +65,14 @@ class DownloadManager(
     /** Two discs of a game can finish together; one playlist write at a time keeps the file whole. */
     private val playlistLock = Mutex()
     private val jobs = HashMap<String, Job>()
-    private val calls = HashMap<String, Call>()
+    /** What interrupts the live connections of each download, so pausing does not wait for a blocked read. */
+    private val cancelers = HashMap<String, () -> Unit>()
+
+    /** Connections of every download together; Internet Archive throttles clients that open too many. */
+    private val connections = Semaphore(MAX_CONNECTIONS)
+
+    /** Downloads that could not use several connections in this run (the server or the folder said no). */
+    private val singleOnly: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     // After every field above: restoring may start downloads, which uses them.
     init {
@@ -116,7 +126,7 @@ class DownloadManager(
         stopWork(id)
         scope.launch {
             // Skipped when the same file was queued again meanwhile, so the new run keeps its partial file.
-            if (_tasks.value.none { it.id == id }) runCatching { findPart(task)?.delete() }
+            if (_tasks.value.none { it.id == id }) runCatching { partsOf(task).forEach { it.delete() } }
         }
         pump()
     }
@@ -129,7 +139,7 @@ class DownloadManager(
         synchronized(lock) {
             // The job goes first so the run already sees it is no longer current when its call fails.
             jobs.remove(id)?.cancel()
-            calls.remove(id)?.cancel()
+            cancelers.remove(id)?.invoke()
         }
     }
 
@@ -180,7 +190,7 @@ class DownloadManager(
             synchronized(lock) {
                 if (jobs[id] === self) {
                     jobs.remove(id)
-                    calls.remove(id)
+                    cancelers.remove(id)
                 }
             }
             pump()
@@ -283,21 +293,35 @@ class DownloadManager(
         SafFiles.findChild(context, dir, task.fileName)?.let { existing ->
             if (task.totalBytes > 0 && existing.length() == task.totalBytes) return
         }
+        if (shouldUseSegments(task, dir)) {
+            try {
+                transferSegmented(task, dir, self)
+                return
+            } catch (e: SegmentsUnsupportedException) {
+                // The server or the folder cannot do it: start over on one connection, which works everywhere.
+                abandonSegments(task, dir)
+            }
+        }
         val partName = task.fileName + PART_SUFFIX
         val part = SafFiles.findChild(context, dir, partName)
             ?: dir.createFile("application/octet-stream", partName)
             ?: throw IOException(texts.get(R.string.err_create_file))
+        retrying(task, self) { attemptDownload(task, dir, part, self) }
+    }
 
+    /**
+     * Retries what failed for a network reason (timeouts, dropped connections), resuming from what is already there,
+     * so a long unattended download survives a Wi-Fi hiccup. A paused or cancelled run is never retried.
+     */
+    private suspend fun retrying(task: DownloadTask, self: Job?, attempt: suspend () -> Unit) {
         var networkRetries = 0
         while (true) {
             try {
-                attemptDownload(task, dir, part, self)
+                attempt()
                 return
             } catch (e: HttpStatusException) {
                 throw e
             } catch (e: IOException) {
-                // Timeouts and dropped connections are retried (resuming from the partial file), so a long
-                // unattended download survives a Wi-Fi hiccup. A paused or cancelled run is never retried.
                 val current = synchronized(lock) { jobs[task.id] === self }
                 if (!current || !isTransient(e) || ++networkRetries > MAX_NETWORK_RETRIES) throw e
                 val wait = NETWORK_BACKOFF_SECONDS * networkRetries
@@ -307,6 +331,89 @@ class DownloadManager(
             }
         }
     }
+
+    /**
+     * Big files go over several connections, unless the setting is off or a part of the file was already fetched over
+     * one connection (its length is its progress; the two ways are not mixed).
+     */
+    private fun shouldUseSegments(task: DownloadTask, dir: DocumentFile): Boolean {
+        if (task.id in singleOnly) return false
+        if (SafFiles.findChild(context, dir, task.fileName + SEGMENT_SUFFIX) != null) return true
+        if (!prefs.multiConnection || task.totalBytes < SegmentedDownload.MIN_BYTES) return false
+        val part = SafFiles.findChild(context, dir, task.fileName + PART_SUFFIX)
+        return part == null || part.length() == 0L
+    }
+
+    private suspend fun transferSegmented(task: DownloadTask, dir: DocumentFile, self: Job?) {
+        val name = task.fileName + SEGMENT_SUFFIX
+        var file = SafFiles.findChild(context, dir, name)
+        var saved = task.segmentDone
+        // Progress counts only together with the file that holds it: without either of them, start over.
+        val believable = file != null && saved.size == SegmentedDownload.SEGMENTS &&
+            file.length() >= SegmentedDownload.minimumLength(task.totalBytes, saved)
+        if (!believable) {
+            file?.delete()
+            file = null
+            saved = SegmentedDownload.freshProgress()
+        }
+        SafFiles.findChild(context, dir, task.fileName + PART_SUFFIX)?.takeIf { it.length() == 0L }?.delete()
+        val target = file ?: dir.createFile("application/octet-stream", name) ?: throw IOException(texts.get(R.string.err_create_file))
+        patch(task.id) { it.copy(segmentDone = saved, doneBytes = saved.sum()) }
+        try {
+            retrying(task, self) {
+                val sink = SafSegmentSink(context, target.uri)
+                try {
+                    val download = SegmentedDownload(
+                        client, task.url, task.totalBytes, _tasks.value.first { it.id == task.id }.segmentDone, sink, connections, hooksFor(task),
+                    )
+                    synchronized(lock) { if (jobs[task.id] === self) cancelers[task.id] = download::cancelAll }
+                    download.run()
+                } finally {
+                    sink.close()
+                }
+            }
+        } catch (e: SegmentMismatchException) {
+            target.delete()
+            patch(task.id) { it.copy(segmentDone = emptyList(), doneBytes = 0) }
+            throw IOException(texts.get(R.string.err_partial_invalid), e)
+        }
+        if (target.length() != task.totalBytes) {
+            target.delete()
+            patch(task.id) { it.copy(segmentDone = emptyList(), doneBytes = 0) }
+            throw IOException(texts.get(R.string.err_partial_invalid))
+        }
+        patch(task.id) { it.copy(segmentDone = emptyList()) }
+        finish(dir, target, task.fileName)
+    }
+
+    /** Remembers that this download goes over one connection, and removes what the several-connection try left. */
+    private fun abandonSegments(task: DownloadTask, dir: DocumentFile) {
+        singleOnly += task.id
+        SafFiles.findChild(context, dir, task.fileName + SEGMENT_SUFFIX)?.delete()
+        patch(task.id) { it.copy(segmentDone = emptyList(), doneBytes = 0, message = null) }
+    }
+
+    private fun hooksFor(task: DownloadTask) = object : SegmentHooks {
+        override fun statusError(response: Response): Exception = this@DownloadManager.statusError(response)
+
+        override fun throttledError(code: Int): Exception = HttpStatusException(code, texts.get(R.string.err_throttled))
+
+        override fun waiting(seconds: Int?) {
+            patch(task.id) { it.copy(message = seconds?.let { wait -> texts.get(R.string.err_throttle_wait, wait) }) }
+        }
+
+        override fun progress(done: Long, perSecond: Long, durable: List<Long>?) {
+            patch(task.id) { it.copy(doneBytes = done, bytesPerSec = perSecond, segmentDone = durable ?: it.segmentDone) }
+        }
+    }
+
+    /** What a refused or failed request means to the user. Accounts exist only for the Internet Archive. */
+    private fun statusError(response: Response): HttpStatusException =
+        if ((response.code == 401 || response.code == 403) && AuthInterceptor.isArchiveHost(response.request.url)) {
+            HttpStatusException(response.code, loginRefusedMessage(response.code, response.request.url.host))
+        } else {
+            HttpStatusException(response.code, texts.get(R.string.err_http, response.code))
+        }
 
     /** Says which server answered and what was sent, so a refused login can be told apart from a missing one. */
     private fun loginRefusedMessage(code: Int, host: String): String {
@@ -331,7 +438,7 @@ class DownloadManager(
                 if (offset > 0) header("Range", "bytes=$offset-")
             }.build()
             val call = client.newCall(request)
-            synchronized(lock) { if (jobs[task.id] === self) calls[task.id] = call }
+            synchronized(lock) { if (jobs[task.id] === self) cancelers[task.id] = { call.cancel() } }
             call.awaitResponse().use { response ->
                 when {
                     response.code == 429 || response.code == 503 -> {
@@ -343,13 +450,7 @@ class DownloadManager(
                         delay(wait * 1000)
                         return@use
                     }
-                    response.code == 401 || response.code == 403 ->
-                        throw HttpStatusException(
-                            response.code,
-                            // Accounts exist only for the Internet Archive; other hosts just refused the file.
-                            if (AuthInterceptor.isArchiveHost(response.request.url)) loginRefusedMessage(response.code, response.request.url.host)
-                            else texts.get(R.string.err_http, response.code),
-                        )
+                    response.code == 401 || response.code == 403 -> throw statusError(response)
                     response.code == 416 -> {
                         // The range starts at or past the end: the partial file is most likely already complete.
                         if (task.totalBytes > 0 && offset >= task.totalBytes) {
@@ -359,8 +460,7 @@ class DownloadManager(
                         part.delete()
                         throw IOException(texts.get(R.string.err_partial_invalid))
                     }
-                    !response.isSuccessful ->
-                        throw HttpStatusException(response.code, texts.get(R.string.err_http, response.code))
+                    !response.isSuccessful -> throw statusError(response)
                 }
                 val resumed = response.code == 206
                 val body = response.body ?: throw IOException(texts.get(R.string.err_empty_response))
@@ -407,8 +507,14 @@ class DownloadManager(
         if (!part.renameTo(fileName)) throw IOException(texts.get(R.string.err_rename))
     }
 
-    private fun findPart(task: DownloadTask): DocumentFile? =
-        DocumentFile.fromTreeUri(context, Uri.parse(task.folderUri))?.let { SafFiles.findChild(context, it, task.fileName + PART_SUFFIX) }
+    /** The unfinished files of a download, whichever way it was started. */
+    private fun partsOf(task: DownloadTask): List<DocumentFile> {
+        val dir = DocumentFile.fromTreeUri(context, Uri.parse(task.folderUri)) ?: return emptyList()
+        return listOfNotNull(
+            SafFiles.findChild(context, dir, task.fileName + PART_SUFFIX),
+            SafFiles.findChild(context, dir, task.fileName + SEGMENT_SUFFIX),
+        )
+    }
 
     private fun patch(id: String, change: (DownloadTask) -> DownloadTask) {
         _tasks.update { list -> list.map { if (it.id == id) change(it) else it } }
@@ -422,6 +528,10 @@ class DownloadManager(
 
     companion object {
         private const val PART_SUFFIX = ".part"
+
+        /** Unfinished file of a download fetched in parts: its length says nothing about progress, so it is kept apart. */
+        private const val SEGMENT_SUFFIX = ".segpart"
+        private const val MAX_CONNECTIONS = 8
         private const val SAVE_DELAY_MS = 500L
         private const val BUFFER_SIZE = 64 * 1024
         private const val PROGRESS_INTERVAL_NS = 300_000_000L

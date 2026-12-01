@@ -96,6 +96,10 @@ fun AddonsScreen(vm: MainViewModel) {
                 Text(stringResource(R.string.addons_get_first_hint), style = AppType.Caption.copy(color = Palette.TextFaint))
             }
 
+            if (addons.any { it.manifest.usesInternetArchive }) {
+                Panel(spacing = 8.dp) { SupportArchive() }
+            }
+
             if (addons.isEmpty()) {
                 Text(stringResource(R.string.addons_none), style = AppType.Caption.copy(color = Palette.TextFaint))
             } else {

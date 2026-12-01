@@ -345,4 +345,8 @@
     <string name="packs_open_options">Open Options</string>
     <string name="addons_get_first">Find the Internet Archive addon</string>
     <string name="addons_get_first_hint">Opens the addon page on GitHub in your browser. Copy the address of the addon file from there and paste it above.</string>
+    <string name="multi_connection">Faster downloads</string>
+    <string name="multi_connection_hint">Splits big files into 4 parts that download at the same time, which is much faster on Internet Archive. Turn it off if a server refuses or drops the connection.</string>
+    <string name="donate_archive_body">The Internet Archive is a non-profit that lives on donations and pays for every download. If these addons are useful to you, consider supporting it.</string>
+    <string name="donate_archive">Donate to the Internet Archive</string>
 </resources>

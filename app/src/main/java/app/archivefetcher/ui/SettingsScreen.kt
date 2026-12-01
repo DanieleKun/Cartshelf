@@ -26,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +56,8 @@ fun SettingsScreen(vm: MainViewModel) {
     var playlists by remember { mutableStateOf(prefs.createPlaylists) }
     var covers by remember { mutableStateOf(prefs.showCovers) }
     var verify by remember { mutableStateOf(prefs.verifyDownloads) }
+    val installed by vm.addons.collectAsState()
+    var multi by remember { mutableStateOf(prefs.multiConnection) }
     val power = remember { context.getSystemService(Context.POWER_SERVICE) as PowerManager }
     var unrestricted by remember { mutableStateOf(power.isIgnoringBatteryOptimizations(context.packageName)) }
     var notifications by remember { mutableStateOf(hasNotificationPermission(context)) }
@@ -96,6 +99,8 @@ fun SettingsScreen(vm: MainViewModel) {
                     AppButton("+", { parallel = (parallel + 1).coerceAtMost(Prefs.MAX_PARALLEL); prefs.maxParallel = parallel })
                 }
                 Hint(stringResource(R.string.settings_parallel_hint, Prefs.MAX_PARALLEL))
+                OnOffRow(stringResource(R.string.multi_connection), multi) { multi = it; prefs.multiConnection = it }
+                Hint(stringResource(R.string.multi_connection_hint))
                 OnOffRow(stringResource(R.string.extract_zips), extract) { extract = it; prefs.extractZips = it }
                 if (extract) {
                     OnOffRow(stringResource(R.string.delete_zip), deleteZip) { deleteZip = it; prefs.deleteZipAfterExtract = it }
@@ -121,6 +126,7 @@ fun SettingsScreen(vm: MainViewModel) {
             }
             Section(stringResource(R.string.settings_account)) {
                 ArchiveAccountSection(vm)
+                if (installed.any { it.manifest.usesInternetArchive }) SupportArchive()
             }
             Section(stringResource(R.string.notice_title)) {
                 Hint(stringResource(R.string.notice_body))
