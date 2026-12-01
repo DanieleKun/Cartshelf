@@ -2,6 +2,7 @@ package app.archivefetcher
 
 import android.content.Context
 import android.content.res.Configuration
+import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import app.archivefetcher.data.Prefs
 import java.util.Locale
@@ -20,4 +21,8 @@ object Localizer {
 class Texts(private val app: Context, private val prefs: Prefs) {
     fun get(@StringRes id: Int, vararg args: Any): String =
         Localizer.wrap(app, prefs.language).getString(id, *args)
+
+    /** A plural text with its count filled in, e.g. "3 downloads started". */
+    fun plural(@PluralsRes id: Int, count: Int): String =
+        Localizer.wrap(app, prefs.language).resources.getQuantityString(id, count, count)
 }

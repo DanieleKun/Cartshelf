@@ -39,7 +39,7 @@
     <string name="no_packs">L\'addon non elenca raccolte per questa console.</string>
     <string name="no_results">Prova con meno parole o azzera i filtri.</string>
     <string name="search_hint">Cerca in questa console</string>
-    <string name="folder_not_set">Nessuna cartella: la scegli al primo download</string>
+    <string name="folder_not_set">Nessuna cartella</string>
     <string name="filters">Filtri</string>
     <string name="filters_clear">Azzera filtri</string>
     <string name="filter_region">Regione</string>
@@ -77,7 +77,7 @@
     <string name="language_en">English</string>
     <string name="language_it">Italiano</string>
     <string name="settings_parallel">Download in parallelo</string>
-    <string name="settings_parallel_hint">Massimo %1$d: troppe connessioni contemporanee fanno bloccare il tuo IP da Internet Archive.</string>
+    <string name="settings_parallel_hint">Quanti giochi scaricare insieme (al massimo %1$d). Ogni gioco grande usa anche fino a 4 connessioni: tienilo basso per non pesare su Internet Archive.</string>
     <string name="settings_account">Account Internet Archive</string>
     <string name="access_key">Access key</string>
     <string name="secret_key">Secret key</string>
@@ -178,7 +178,7 @@
     <string name="search_title">Cerca</string>
     <string name="searching">Ricerca…</string>
     <string name="search_progress">Cerco in %1$d console…</string>
-    <string name="search_hint_all">Cerca un gioco in tutte le console</string>
+    <string name="search_hint_all">Cerca un gioco</string>
     <string name="search_empty_hint">Le parole possono essere in qualsiasi ordine; accenti, trattini e maiuscole non contano. Esempio: pokemon argento</string>
     <string name="search_results">%1$d risultati</string>
     <string name="search_more">Mostro i primi %1$d di %2$d. Scrivi di più per restringere.</string>
@@ -192,7 +192,7 @@
     <string name="index_hint">L\'app legge una volta l\'elenco dei giochi di ogni raccolta e lo tiene su questo dispositivo (qualche decina di MB). Servono alcuni minuti; meglio con il Wi-Fi. Le console che apri si aggiungono da sole.</string>
     <string name="select_all_short">Tutti (%1$d)</string>
     <string name="clear_short">Azzera (%1$d)</string>
-    <string name="later_short">Dopo</string>
+    <string name="later_short">Più tardi</string>
     <string name="later_title">Scarica dopo</string>
     <string name="later_summary">%1$d file · %2$s</string>
     <string name="later_empty">Seleziona dei giochi e premi Dopo per tenerli qui.</string>
@@ -216,8 +216,8 @@
     <string name="folder_choose">Scegli la cartella per questa console</string>
     <string name="home_subtitle_empty">Aggiungi un addon per iniziare</string>
     <string name="home_platforms">Piattaforme</string>
-    <string name="home_search_ready">Tutte le console sono cercabili, anche offline</string>
-    <string name="home_search_partial">%1$d console su %2$d cercabili · apri per completare</string>
+    <string name="home_search_ready">Pronta in tutte le console, anche offline</string>
+    <string name="home_search_partial">Pronta in %1$d console su %2$d · tocca per completare</string>
     <string name="badge_searchable">Cercabile</string>
     <string name="console_error_title">Non riesco a caricare questa console</string>
     <string name="console_loading_title">Carico l\'elenco dei giochi</string>
@@ -280,9 +280,9 @@
     <string name="about_version">Versione %1$s (%2$d)</string>
     <string name="about_source">Codice sorgente e aggiornamenti su GitHub</string>
     <string name="gamepad_hint">L1 R1 lettera · X cerca · Y seleziona tutto · Start scarica · Select filtri</string>
-    <string name="quick_one_game">Uno per gioco</string>
+    <string name="quick_one_game">Solo la versione migliore</string>
     <string name="quick_no_unfinished">Senza beta e demo</string>
-    <string name="quick_no_unofficial">Senza hack e pirata</string>
+    <string name="quick_no_unofficial">Solo ufficiali</string>
     <string name="filter_versions">Versioni</string>
     <string name="one_game_hint">Uno per gioco tiene la versione migliore di ogni gioco per la tua lingua: prima quelle nella tua lingua, poi la regione più vicina, poi la revisione più recente. Tutti i suoi dischi restano.</string>
     <plurals name="games_count">
@@ -337,4 +337,28 @@
     <string name="multi_connection_hint">Divide i file grandi in 4 parti scaricate insieme: su Internet Archive è molto più veloce. Disattivalo se un server rifiuta o interrompe la connessione.</string>
     <string name="donate_archive_body">Internet Archive è un\'organizzazione no-profit che vive di donazioni e paga ogni download. Se questi addon ti sono utili, valuta di sostenerla.</string>
     <string name="donate_archive">Dona a Internet Archive</string>
+    <string name="nav_explore">Esplora</string>
+    <string name="nav_search">Cerca</string>
+    <string name="nav_downloads">Download</string>
+    <string name="nav_options">Opzioni</string>
+    <string name="notice_view">Vedi</string>
+    <plurals name="downloads_started">
+        <item quantity="one">%d download avviato</item>
+        <item quantity="other">%d download avviati</item>
+    </plurals>
+    <string name="action_select_all">Seleziona tutto</string>
+    <string name="action_clear">Deseleziona</string>
+    <string name="action_download_n">Scarica %1$d · %2$s</string>
+    <string name="downloads_tab_queue">In corso (%1$d)</string>
+    <string name="downloads_tab_later">Più tardi (%1$d)</string>
+    <string name="later_download_all">Scarica tutto</string>
+    <string name="options_addons_none">Nessun addon: aggiungine uno per vedere i giochi</string>
+    <plurals name="options_addons_count">
+        <item quantity="one">%d installato · da dove arrivano i giochi</item>
+        <item quantity="other">%d installati · da dove arrivano i giochi</item>
+    </plurals>
+    <plurals name="later_saved_count">
+        <item quantity="one">%d gioco salvato per dopo</item>
+        <item quantity="other">%d giochi salvati per dopo</item>
+    </plurals>
 </resources>

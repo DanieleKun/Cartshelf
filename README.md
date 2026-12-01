@@ -58,3 +58,6 @@ See [docs/RELEASING.md](docs/RELEASING.md).
 ## License
 
 MIT, see [LICENSE](LICENSE).
+
+Titles use the Space Grotesk font, © The Space Grotesk Project Authors, under the SIL Open Font License 1.1
+([docs/licenses/SpaceGrotesk-OFL.txt](docs/licenses/SpaceGrotesk-OFL.txt)).

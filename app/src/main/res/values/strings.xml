@@ -43,7 +43,7 @@
     <string name="no_packs">The addon lists no collections for this console.</string>
     <string name="no_results">Try fewer words, or clear the filters.</string>
     <string name="search_hint">Search this console</string>
-    <string name="folder_not_set">No folder yet: you pick one at the first download</string>
+    <string name="folder_not_set">No folder yet</string>
     <string name="filters">Filters</string>
     <string name="filters_clear">Clear filters</string>
     <string name="filter_region">Region</string>
@@ -83,7 +83,7 @@
     <string name="language_en">English</string>
     <string name="language_it">Italiano</string>
     <string name="settings_parallel">Parallel downloads</string>
-    <string name="settings_parallel_hint">Max %1$d: too many simultaneous connections can get your IP blocked by Internet Archive.</string>
+    <string name="settings_parallel_hint">How many games download at the same time (at most %1$d). Each big game also uses up to 4 connections, so keep this low to go easy on Internet Archive.</string>
     <string name="settings_account">Internet Archive account</string>
     <string name="access_key">Access key</string>
     <string name="secret_key">Secret key</string>
@@ -190,7 +190,7 @@
     <string name="search_title">Search</string>
     <string name="searching">Searching…</string>
     <string name="search_progress">Searching %1$d consoles…</string>
-    <string name="search_hint_all">Search a game in every console</string>
+    <string name="search_hint_all">Search for a game</string>
     <string name="search_empty_hint">Words can be in any order; accents, dashes and capitals don\'t matter. Example: pokemon silver</string>
     <string name="search_results">%1$d results</string>
     <string name="search_more">Showing the first %1$d of %2$d. Type more to narrow it down.</string>
@@ -228,8 +228,8 @@
     <string name="folder_choose">Choose the folder for this console</string>
     <string name="home_subtitle_empty">Add an addon to start</string>
     <string name="home_platforms">Platforms</string>
-    <string name="home_search_ready">Every console is searchable, even offline</string>
-    <string name="home_search_partial">%1$d of %2$d consoles searchable · open to complete</string>
+    <string name="home_search_ready">Ready in every console, even offline</string>
+    <string name="home_search_partial">Ready in %1$d of %2$d consoles · tap to finish</string>
     <string name="badge_searchable">Searchable</string>
     <string name="console_error_title">Couldn\'t load this console</string>
     <string name="console_loading_title">Loading the game list</string>
@@ -292,9 +292,9 @@
     <string name="about_version">Version %1$s (%2$d)</string>
     <string name="about_source">Source code and updates on GitHub</string>
     <string name="gamepad_hint">L1 R1 letter · X search · Y select all · Start download · Select filters</string>
-    <string name="quick_one_game">One per game</string>
+    <string name="quick_one_game">Best version only</string>
     <string name="quick_no_unfinished">No betas or demos</string>
-    <string name="quick_no_unofficial">No hacks or pirate</string>
+    <string name="quick_no_unofficial">Only official</string>
     <string name="filter_versions">Versions</string>
     <string name="one_game_hint">One per game keeps the best version of each game for your language: first the ones in your language, then the closest region, then the latest revision. All its discs stay.</string>
     <plurals name="games_count">
@@ -349,4 +349,28 @@
     <string name="multi_connection_hint">Splits big files into 4 parts that download at the same time, which is much faster on Internet Archive. Turn it off if a server refuses or drops the connection.</string>
     <string name="donate_archive_body">The Internet Archive is a non-profit that lives on donations and pays for every download. If these addons are useful to you, consider supporting it.</string>
     <string name="donate_archive">Donate to the Internet Archive</string>
+    <string name="nav_explore">Explore</string>
+    <string name="nav_search">Search</string>
+    <string name="nav_downloads">Downloads</string>
+    <string name="nav_options">Options</string>
+    <string name="notice_view">View</string>
+    <plurals name="downloads_started">
+        <item quantity="one">%d download started</item>
+        <item quantity="other">%d downloads started</item>
+    </plurals>
+    <string name="action_select_all">Select all</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_download_n">Download %1$d · %2$s</string>
+    <string name="downloads_tab_queue">In progress (%1$d)</string>
+    <string name="downloads_tab_later">Later (%1$d)</string>
+    <string name="later_download_all">Download all</string>
+    <string name="options_addons_none">No addon yet: add one to see games</string>
+    <plurals name="options_addons_count">
+        <item quantity="one">%d installed · where the games come from</item>
+        <item quantity="other">%d installed · where the games come from</item>
+    </plurals>
+    <plurals name="later_saved_count">
+        <item quantity="one">%d game saved for later</item>
+        <item quantity="other">%d games saved for later</item>
+    </plurals>
 </resources>

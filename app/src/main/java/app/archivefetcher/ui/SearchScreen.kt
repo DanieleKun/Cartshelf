@@ -1,5 +1,6 @@
 package app.archivefetcher.ui
 
+import app.archivefetcher.data.GameTitles
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -57,7 +58,7 @@ fun SearchScreen(vm: MainViewModel) {
             vm.searching -> stringResource(R.string.searching)
             else -> stringResource(R.string.search_results, result.total)
         },
-        onBack = { vm.back() },
+        onBack = if (vm.stack.size > 1) ({ vm.back() }) else null,
     ) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             TextEntry(
@@ -123,17 +124,18 @@ fun SearchScreen(vm: MainViewModel) {
                 }
             }
             // The action bar appears only when there is something to act on, leaving room for results on small screens.
-            if (vm.picked.isNotEmpty() || vm.notice != null) SelectionBar(
-                vm.notice?.takeIf { vm.picked.isEmpty() }
-                    ?: if (vm.picked.isEmpty()) stringResource(R.string.search_pick_hint)
-                    else stringResource(R.string.selected_summary, vm.picked.size, formatBytes(chosenBytes)),
-            ) {
-                AppButton(stringResource(R.string.clear_short, vm.picked.size), { vm.clearPicks() }, Modifier.weight(1f), enabled = vm.picked.isNotEmpty())
-                AppButton(stringResource(R.string.later_short), { vm.laterFromPicks() }, Modifier.weight(1f), icon = AppIcons.Clock, enabled = vm.picked.isNotEmpty())
-                AppButton(
-                    stringResource(R.string.download_short), { vm.downloadPicks() }, Modifier.weight(1f),
-                    highlighted = vm.picked.isNotEmpty(), icon = AppIcons.Download, enabled = vm.picked.isNotEmpty(),
-                )
+            if (vm.picked.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconAction(AppIcons.Close, stringResource(R.string.action_clear), { vm.clearPicks() })
+                    IconAction(AppIcons.Clock, stringResource(R.string.later_short), { vm.laterFromPicks() })
+                    AppButton(
+                        stringResource(R.string.action_download_n, vm.picked.size, formatBytes(chosenBytes)),
+                        { vm.downloadPicks() },
+                        Modifier.weight(1f),
+                        highlighted = true,
+                        icon = AppIcons.Download,
+                    )
+                }
             }
         }
     }
@@ -148,15 +150,20 @@ private fun HitRow(hit: IndexHit, consoleName: String, selected: Boolean, onClic
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SelectMark(selected)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(hit.file.displayName, style = AppType.Body, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(GameTitles.displayTitle(hit.file.displayName), style = AppType.Label, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val details = buildList {
+                    if (hit.file.regions.isNotEmpty()) add(hit.file.regions.joinToString(", "))
+                    if (hit.file.languages.isNotEmpty()) add(hit.file.languages.joinToString(" "))
+                    addAll(GameTitles.extraTags(hit.file.displayName))
+                    add(formatBytes(hit.file.size))
+                }.joinToString(" · ")
+                Text(details, style = AppType.Caption, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Pill(consoleName, Palette.Accent, Palette.AccentSoft)
-                    Pill(formatBytes(hit.file.size))
-                    if (hit.file.languages.isNotEmpty()) Pill(hit.file.languages.joinToString(" "))
+                    Pill(ConsoleLabels.shortName(consoleName), Palette.Accent, Palette.AccentSoft)
                 }
             }
+            SelectMark(selected)
         }
     }
 }

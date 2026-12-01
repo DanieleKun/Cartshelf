@@ -1,5 +1,6 @@
 package app.archivefetcher.ui
 
+import app.archivefetcher.data.GameTitles
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,9 +42,10 @@ fun LaterScreen(vm: MainViewModel) {
     ScreenFrame(
         title = stringResource(R.string.later_title),
         subtitle = stringResource(R.string.later_summary, items.size, formatBytes(totalBytes)),
-        onBack = { vm.back() },
+        onBack = if (vm.stack.size > 1) ({ vm.back() }) else null,
     ) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (vm.stack.size == 1) DownloadsSwitch(vm, later = true)
             LaterSchedule(vm, first)
             Box(Modifier.weight(1f)) {
                 if (items.isEmpty()) {
@@ -58,24 +60,24 @@ fun LaterScreen(vm: MainViewModel) {
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    SelectMark(selected)
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                        Text(item.toRomFile().displayName, style = AppType.Body, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                        Text(GameTitles.displayTitle(item.toRomFile().displayName), style = AppType.Label, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            Pill(item.consoleName, Palette.Accent, Palette.AccentSoft)
+                                            Pill(ConsoleLabels.shortName(item.consoleName), Palette.Accent, Palette.AccentSoft)
                                             Pill(formatBytes(item.size))
                                             taskByKey[item.key]?.let { task ->
                                                 Pill(rowStatus(task), rowStatusColor(task), rowStatusColor(task).copy(alpha = 0.12f))
                                             }
                                         }
                                     }
+                                    SelectMark(selected)
                                 }
                             }
                         }
                     }
                 }
             }
-            if (items.isNotEmpty()) SelectionBar(vm.notice ?: stringResource(R.string.later_summary, items.size, formatBytes(totalBytes))) {
+            if (items.isNotEmpty()) SelectionBar(stringResource(R.string.later_summary, items.size, formatBytes(totalBytes))) {
                 AppButton(
                     if (picked.isEmpty()) stringResource(R.string.select_all_short, items.size)
                     else stringResource(R.string.clear_short, picked.size),
@@ -85,7 +87,7 @@ fun LaterScreen(vm: MainViewModel) {
                 )
                 AppButton(stringResource(R.string.remove), { vm.removeLater() }, Modifier.weight(1f), icon = AppIcons.Delete, enabled = picked.isNotEmpty())
                 AppButton(
-                    stringResource(R.string.download_short),
+                    if (picked.isEmpty()) stringResource(R.string.later_download_all) else stringResource(R.string.download_short),
                     { vm.downloadLater() },
                     Modifier.weight(1f),
                     highlighted = items.isNotEmpty(),

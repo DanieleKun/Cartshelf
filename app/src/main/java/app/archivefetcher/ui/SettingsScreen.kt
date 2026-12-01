@@ -1,5 +1,6 @@
 package app.archivefetcher.ui
 
+import androidx.compose.ui.res.pluralStringResource
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ActivityNotFoundException
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -69,11 +71,12 @@ fun SettingsScreen(vm: MainViewModel) {
     }
     val firstFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { firstFocus.requestFocusWhenReady() }
-    ScreenFrame(title = stringResource(R.string.settings), onBack = { vm.back() }) {
+    ScreenFrame(title = stringResource(R.string.settings), onBack = if (vm.stack.size > 1) ({ vm.back() }) else null,) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            AddonsEntry(installed.size) { vm.open(Screen.Addons) }
             Section(stringResource(R.string.settings_language)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(
@@ -211,6 +214,29 @@ private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Overline(title, Modifier)
         Panel(spacing = 10.dp, content = content)
+    }
+}
+
+/** The way to the addons: where the games come from, so it opens the options. */
+@Composable
+private fun AddonsEntry(count: Int, onOpen: () -> Unit) {
+    FocusSurface(onOpen, Modifier.fillMaxWidth(), cornerRadius = 18, highlighted = count == 0) {
+        Row(
+            Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(AppIcons.Puzzle, contentDescription = null, tint = Palette.Accent, modifier = Modifier.size(24.dp))
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.addons), style = AppType.Heading)
+                Text(
+                    if (count == 0) stringResource(R.string.options_addons_none)
+                    else pluralStringResource(R.plurals.options_addons_count, count, count),
+                    style = AppType.Caption,
+                )
+            }
+            Icon(AppIcons.ChevronRight, contentDescription = null, tint = Palette.TextFaint, modifier = Modifier.size(22.dp))
+        }
     }
 }
 

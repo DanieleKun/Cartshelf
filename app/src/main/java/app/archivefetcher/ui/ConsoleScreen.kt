@@ -1,5 +1,15 @@
 package app.archivefetcher.ui
 
+import app.archivefetcher.data.GameTitles
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedContent
 import android.widget.Toast
 import android.content.Intent
 import android.net.Uri
@@ -12,6 +22,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -148,128 +159,204 @@ private fun ConsoleContent(vm: MainViewModel, console: ConsoleInfo) {
     val headers = headerCount(vm, library, visible)
     val gamepad = remember { hasGamepad() }
 
-    ScreenFrame(
-        title = console.name,
-        subtitle = folderName?.let { stringResource(R.string.folder_label, it) } ?: stringResource(R.string.folder_not_set),
-        onBack = { vm.back() },
-        actions = { IconAction(AppIcons.Folder, stringResource(R.string.folder_choose), {
-            if (!launchFolderPicker(context, picker)) Toast.makeText(context, context.getString(R.string.library_no_picker), Toast.LENGTH_LONG).show()
-        }) },
-    ) {
-        Column(
-            Modifier.fillMaxSize().onPreviewKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                when (event.nativeKeyEvent.keyCode) {
-                    KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_PAGE_UP -> {
-                        jumper.launch(scope) { jumper.jump(visible.entries, forward = false, headers, gridState) }
-                        true
-                    }
-                    KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_PAGE_DOWN -> {
-                        jumper.launch(scope) { jumper.jump(visible.entries, forward = true, headers, gridState) }
-                        true
-                    }
-                    KeyEvent.KEYCODE_BUTTON_X -> {
-                        scope.launch { searchFocus.requestFocusWhenReady() }
-                        true
-                    }
-                    KeyEvent.KEYCODE_BUTTON_Y -> { toggleAll(); true }
-                    KeyEvent.KEYCODE_BUTTON_START -> { download(); true }
-                    KeyEvent.KEYCODE_BUTTON_SELECT -> { vm.open(Screen.Filters); true }
-                    else -> false
+    val layout = LocalAppLayout.current
+    val chooseFolder = {
+        if (!launchFolderPicker(context, picker)) Toast.makeText(context, context.getString(R.string.library_no_picker), Toast.LENGTH_LONG).show()
+    }
+    val header: @Composable () -> Unit = {
+        ConsoleHeader(console, visible.entries.size, library.loading, folderName, onBack = { vm.back() }, onFolder = chooseFolder)
+    }
+    val search: @Composable () -> Unit = {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextEntry(
+                value = vm.query,
+                onValueChange = { vm.query = it },
+                hint = stringResource(R.string.search_hint),
+                modifier = Modifier.weight(1f),
+                focusRequester = searchFocus,
+                icon = AppIcons.Search,
+            )
+            val activeFilters = vm.filters.activeCount
+            IconAction(
+                AppIcons.Filter,
+                stringResource(R.string.filters),
+                { vm.open(Screen.Filters) },
+                badge = activeFilters.takeIf { it > 0 }?.toString(),
+                highlighted = activeFilters > 0,
+            )
+        }
+    }
+    val hint: @Composable () -> Unit = {
+        if (gamepad) {
+            Text(
+                stringResource(R.string.gamepad_hint),
+                style = AppType.Caption.copy(color = Palette.TextFaint),
+                maxLines = if (layout.wide) 3 else 1,
+                overflow = TextOverflow.Clip,
+                modifier = if (layout.wide) Modifier else Modifier.scrollIfLong(),
+            )
+        }
+    }
+    val list: @Composable () -> Unit = {
+        Box(Modifier.fillMaxSize()) {
+            when {
+                library.error != null -> EmptyState(
+                    AppIcons.CloudOff,
+                    stringResource(R.string.console_error_title),
+                    library.error,
+                    tint = Palette.Danger,
+                    action = stringResource(R.string.retry),
+                    onAction = { vm.reloadLibrary() },
+                )
+                library.files.isEmpty() && library.loading -> LoadingState(
+                    title = stringResource(R.string.console_loading_title),
+                    detail = loadingDetail(library),
+                    // Until the first collection arrives there is nothing to measure: show movement, not an empty bar.
+                    progress = if (library.loaded > 0 && library.total > 0) library.loaded.toFloat() / library.total else null,
+                    hint = stringResource(R.string.console_loading_hint),
+                )
+                library.files.isEmpty() && library.failedPacks.isNotEmpty() -> Column(
+                    Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    FailedPacksCard(library, vm::retryFailed, openOptions(vm))
                 }
-            },
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextEntry(
-                    value = vm.query,
-                    onValueChange = { vm.query = it },
-                    hint = stringResource(R.string.search_hint),
-                    modifier = Modifier.weight(1f),
-                    focusRequester = searchFocus,
-                    icon = AppIcons.Search,
+                library.files.isEmpty() -> EmptyState(
+                    AppIcons.Gamepad,
+                    stringResource(R.string.console_empty_title),
+                    stringResource(R.string.no_packs),
+                    tint = Palette.TextDim,
                 )
-                val activeFilters = vm.filters.activeCount
-                IconAction(
-                    AppIcons.Filter,
-                    stringResource(R.string.filters),
-                    { vm.open(Screen.Filters) },
-                    badge = activeFilters.takeIf { it > 0 }?.toString(),
-                    highlighted = activeFilters > 0,
-                )
+                else -> FileList(vm, console, library, visible, taskByName, gridState, jumper)
             }
-            QuickFilters(vm)
-            if (gamepad) {
+            // The letter just jumped to, shown big for a moment.
+            androidx.compose.animation.AnimatedVisibility(jumper.shownLetter != null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.Center)) {
                 Text(
-                    stringResource(R.string.gamepad_hint),
-                    style = AppType.Caption.copy(color = Palette.TextFaint),
-                    maxLines = 1,
-                    overflow = TextOverflow.Clip,
-                    modifier = Modifier.scrollIfLong(),
+                    jumper.shownLetter?.toString().orEmpty(),
+                    color = Palette.OnAccent,
+                    fontSize = 40.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.background(Palette.Accent, RoundedCornerShape(20.dp)).padding(horizontal = 28.dp, vertical = 12.dp),
                 )
             }
+        }
+    }
+    val dock: @Composable () -> Unit = {
+        ActionDock(
+            visibleCount = visible.entries.size,
+            selectedCount = chosen.size,
+            selectedBytes = chosen.sumOf { it.size },
+            stacked = layout.wide,
+            onToggleAll = toggleAll,
+            onLater = { if (chosen.isNotEmpty()) vm.addLater(console, chosen) },
+            onDownload = download,
+        )
+    }
 
-            Box(Modifier.weight(1f)) {
-                when {
-                    library.error != null -> EmptyState(
-                        AppIcons.CloudOff,
-                        stringResource(R.string.console_error_title),
-                        library.error,
-                        tint = Palette.Danger,
-                        action = stringResource(R.string.retry),
-                        onAction = { vm.reloadLibrary() },
-                    )
-                    library.files.isEmpty() && library.loading -> LoadingState(
-                        title = stringResource(R.string.console_loading_title),
-                        detail = loadingDetail(library),
-                        // Until the first collection arrives there is nothing to measure: show movement, not an empty bar.
-                        progress = if (library.loaded > 0 && library.total > 0) library.loaded.toFloat() / library.total else null,
-                        hint = stringResource(R.string.console_loading_hint),
-                    )
-                    library.files.isEmpty() && library.failedPacks.isNotEmpty() -> Column(
-                        Modifier.fillMaxSize(),
+    Box(
+        Modifier.fillMaxSize().onPreviewKeyEvent { event ->
+            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            when (event.nativeKeyEvent.keyCode) {
+                KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_PAGE_UP -> {
+                    jumper.launch(scope) { jumper.jump(visible.entries, forward = false, headers, gridState) }
+                    true
+                }
+                KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_PAGE_DOWN -> {
+                    jumper.launch(scope) { jumper.jump(visible.entries, forward = true, headers, gridState) }
+                    true
+                }
+                KeyEvent.KEYCODE_BUTTON_X -> {
+                    scope.launch { searchFocus.requestFocusWhenReady() }
+                    true
+                }
+                KeyEvent.KEYCODE_BUTTON_Y -> { toggleAll(); true }
+                KeyEvent.KEYCODE_BUTTON_START -> { download(); true }
+                KeyEvent.KEYCODE_BUTTON_SELECT -> { vm.open(Screen.Filters); true }
+                else -> false
+            }
+        },
+    ) {
+        if (layout.wide) {
+            // Landscape: the console, its filters and the actions on the left, the games on the right at full height.
+            Row(Modifier.fillMaxSize().padding(6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(
+                    Modifier.width(SIDE_PANEL_WIDTH).fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    // The top scrolls on its own when the window is low, so the actions below never get cut.
+                    Column(
+                        Modifier.weight(1f).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        FailedPacksCard(library, vm::retryFailed, openOptions(vm))
+                        header()
+                        search()
+                        QuickFilters(vm, wrap = true)
+                        hint()
                     }
-                    library.files.isEmpty() -> EmptyState(
-                        AppIcons.Gamepad,
-                        stringResource(R.string.console_empty_title),
-                        stringResource(R.string.no_packs),
-                        tint = Palette.TextDim,
-                    )
-                    else -> FileList(vm, console, library, visible, taskByName, gridState, jumper)
+                    dock()
                 }
-                // The letter just jumped to, shown big for a moment.
-                androidx.compose.animation.AnimatedVisibility(jumper.shownLetter != null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.Center)) {
-                    Text(
-                        jumper.shownLetter?.toString().orEmpty(),
-                        color = Palette.OnAccent,
-                        fontSize = 40.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.background(Palette.Accent, RoundedCornerShape(20.dp)).padding(horizontal = 28.dp, vertical = 12.dp),
-                    )
-                }
+                Box(Modifier.weight(1f).fillMaxHeight()) { list() }
             }
-
-            ActionBar(
-                visibleCount = visible.entries.size,
-                selectedCount = chosen.size,
-                selectedBytes = chosen.sumOf { it.size },
-                onToggleAll = toggleAll,
-                notice = vm.notice,
-                onLater = { if (chosen.isNotEmpty()) vm.addLater(console, chosen) },
-                onDownload = download,
-            )
+        } else {
+            Column(
+                Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(if (layout.short) 8.dp else 10.dp),
+            ) {
+                header()
+                search()
+                QuickFilters(vm, wrap = false)
+                hint()
+                Box(Modifier.weight(1f)) { list() }
+                dock()
+            }
         }
     }
 }
 
-/** The three switches people flip most, one tap away above the list; they are remembered for every console. */
+/** Back, the console's name with what it holds and where its games go, and the button to choose that folder. */
 @Composable
-private fun QuickFilters(vm: MainViewModel) {
+private fun ConsoleHeader(
+    console: ConsoleInfo,
+    games: Int,
+    loading: Boolean,
+    folderName: String?,
+    onBack: () -> Unit,
+    onFolder: () -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        IconAction(AppIcons.Back, stringResource(R.string.back), onBack)
+        Column(Modifier.weight(1f)) {
+            Text(
+                ConsoleLabels.shortName(console.name),
+                style = AppType.Title,
+                maxLines = 1,
+                overflow = TextOverflow.Clip,
+                modifier = Modifier.scrollIfLong(),
+            )
+            val count = if (loading && games == 0) stringResource(R.string.console_loading_title)
+            else pluralStringResource(R.plurals.games_count, games, games)
+            val folder = folderName?.let { stringResource(R.string.folder_label, it) } ?: stringResource(R.string.folder_not_set)
+            Text(
+                "$count · $folder",
+                style = AppType.Caption,
+                maxLines = 1,
+                overflow = TextOverflow.Clip,
+                modifier = Modifier.scrollIfLong(),
+            )
+        }
+        IconAction(AppIcons.Folder, stringResource(R.string.folder_choose), onFolder)
+    }
+}
+
+/**
+ * The three switches people flip most, one tap away above the list; they are remembered for every console. In one row
+ * that scrolls sideways on narrow screens, wrapped over several lines in the side panel of landscape screens.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun QuickFilters(vm: MainViewModel, wrap: Boolean) {
     val filters = vm.filters
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    val chips: @Composable () -> Unit = {
         Chip(stringResource(R.string.quick_one_game), filters.oneGamePerTitle) {
             vm.filters = filters.copy(oneGamePerTitle = !filters.oneGamePerTitle)
         }
@@ -279,6 +366,11 @@ private fun QuickFilters(vm: MainViewModel) {
         Chip(stringResource(R.string.quick_no_unofficial), filters.hideUnofficial) {
             vm.filters = filters.copy(hideUnofficial = !filters.hideUnofficial)
         }
+    }
+    if (wrap) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { chips() }
+    } else {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { chips() }
     }
 }
 
@@ -424,7 +516,9 @@ private fun FileList(
                 present = entry.files.all { vm.isPresent(it) },
                 focusRequester = jumper.requester(entry.key),
                 onFocused = { jumper.focusedIndex = index },
-            ) { vm.toggle(entry) }
+                onClick = { vm.toggle(entry) },
+                modifier = Modifier.animateItem(),
+            )
         }
     }
 }
@@ -465,7 +559,11 @@ private fun FailedPacksCard(library: Library, onRetry: () -> Unit, onOpenOptions
     }
 }
 
-/** One game: a single file, or all the discs of a multi-disc release, selected and downloaded together. */
+/**
+ * One game: a single file, or all the discs of a multi-disc release, selected and downloaded together. The title is
+ * shown clean; region, languages, version tags, format and size go on one quiet line below, and the state of the
+ * game (already there, downloading, locked) as coloured labels.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GameRow(
@@ -478,44 +576,58 @@ private fun GameRow(
     focusRequester: FocusRequester,
     onFocused: () -> Unit,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val file = entry.first
     val task = mostRelevant(tasks)
+    val haptics = LocalHapticFeedback.current
+    val details = remember(entry.key) {
+        buildList {
+            if (file.regions.isNotEmpty()) add(file.regions.joinToString(", "))
+            if (file.languages.isNotEmpty()) add(file.languages.joinToString(" "))
+            addAll(GameTitles.extraTags(entry.title))
+            add(file.format.uppercase())
+        }.joinToString(" · ")
+    }
     FocusSurface(
-        onClick,
+        {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
+        },
         highlighted = selected,
-        modifier = Modifier.fillMaxWidth().onFocusChanged { if (it.isFocused) onFocused() },
-        cornerRadius = 14,
+        modifier = modifier.fillMaxWidth().onFocusChanged { if (it.isFocused) onFocused() },
+        cornerRadius = 16,
         focusRequester = focusRequester,
     ) {
         Row(
-            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SelectMark(selected)
             if (covers) GameCover(console, file.displayName, entry.title, Modifier.size(COVER_SIZE))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(entry.title, style = AppType.Body, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (entry.isMultiDisc) {
-                        Pill(pluralStringResource(R.plurals.discs_count, entry.files.size, entry.files.size), Palette.Accent, Palette.AccentSoft)
-                    }
-                    Pill(file.format.uppercase())
-                    Pill(formatBytes(entry.totalSize))
-                    if (file.languages.isNotEmpty()) Pill(file.languages.joinToString(" "))
-                    if (present) Pill(stringResource(R.string.tag_present), Palette.Success, Palette.Success.copy(alpha = 0.12f))
-                    if (file.locked) Pill(stringResource(R.string.tag_locked), Palette.Warning, Palette.Warning.copy(alpha = 0.12f))
-                    if (task != null) {
-                        val done = tasks.count { it.state == DownloadState.Done }
-                        val label = if (entry.isMultiDisc && tasks.size > 1) "${rowStatus(task)} · $done/${entry.files.size}" else rowStatus(task)
-                        Pill(label, rowStatusColor(task), rowStatusColor(task).copy(alpha = 0.12f))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(GameTitles.displayTitle(entry.title), style = AppType.Label, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text("$details · ${formatBytes(entry.totalSize)}", style = AppType.Caption, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val hasStatus = entry.isMultiDisc || present || file.locked || task != null
+                if (hasStatus) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (entry.isMultiDisc) {
+                            Pill(pluralStringResource(R.plurals.discs_count, entry.files.size, entry.files.size), Palette.Accent, Palette.AccentSoft)
+                        }
+                        if (present) Pill(stringResource(R.string.tag_present), Palette.Success, Palette.Success.copy(alpha = 0.12f))
+                        if (file.locked) Pill(stringResource(R.string.tag_locked), Palette.Warning, Palette.Warning.copy(alpha = 0.12f))
+                        if (task != null) {
+                            val done = tasks.count { it.state == DownloadState.Done }
+                            val label = if (entry.isMultiDisc && tasks.size > 1) "${rowStatus(task)} · $done/${entry.files.size}" else rowStatus(task)
+                            Pill(label, rowStatusColor(task), rowStatusColor(task).copy(alpha = 0.12f))
+                        }
                     }
                 }
                 if (task != null && (task.state == DownloadState.Running || task.state == DownloadState.Verifying || task.state == DownloadState.Extracting)) {
                     ProgressBar(task.progress, height = 3.dp)
                 }
             }
+            SelectMark(selected)
         }
     }
 }
@@ -547,41 +659,70 @@ internal fun rowStatusColor(task: DownloadTask): Color = when (task.state) {
     else -> Palette.TextDim
 }
 
+/**
+ * What to do with the list. With nothing picked it stays a slim line (how many games, select all); once games are
+ * picked it turns into the actions, led by a download button that says how many and how big. [stacked] puts the
+ * buttons one under the other, for the side panel of landscape screens.
+ */
 @Composable
-private fun ActionBar(
+private fun ActionDock(
     visibleCount: Int,
     selectedCount: Int,
     selectedBytes: Long,
-    notice: String?,
+    stacked: Boolean,
     onToggleAll: () -> Unit,
     onLater: () -> Unit,
     onDownload: () -> Unit,
 ) {
-    SelectionBar(
-        if (selectedCount == 0) notice ?: pluralStringResource(R.plurals.games_count, visibleCount, visibleCount)
-        else stringResource(R.string.selected_summary, selectedCount, formatBytes(selectedBytes)),
-    ) {
-        AppButton(
-            if (selectedCount == 0) stringResource(R.string.select_all_short, visibleCount)
-            else stringResource(R.string.clear_short, selectedCount),
-            onToggleAll,
-            Modifier.weight(1f),
-            enabled = selectedCount > 0 || visibleCount > 0,
-        )
-        AppButton(stringResource(R.string.later_short), onLater, Modifier.weight(1f), icon = AppIcons.Clock, enabled = selectedCount > 0)
-        AppButton(
-            stringResource(R.string.download_short),
-            onDownload,
-            Modifier.weight(1f),
-            highlighted = selectedCount > 0,
-            icon = AppIcons.Download,
-            enabled = selectedCount > 0,
-        )
+    AnimatedContent(
+        selectedCount > 0,
+        transitionSpec = { (fadeIn(tween(DURATION_MEDIUM)) + expandVertically()) togetherWith (fadeOut(tween(DURATION_SHORT)) + shrinkVertically()) },
+        label = "dock",
+    ) { picking ->
+        if (!picking) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(Palette.Surface, RoundedCornerShape(18.dp))
+                    .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(pluralStringResource(R.plurals.games_count, visibleCount, visibleCount), style = AppType.Caption, modifier = Modifier.weight(1f))
+                AppButton(stringResource(R.string.action_select_all), onToggleAll, enabled = visibleCount > 0, icon = AppIcons.Check)
+            }
+        } else {
+            val main: @Composable (Modifier) -> Unit = { mod ->
+                AppButton(
+                    stringResource(R.string.action_download_n, selectedCount, formatBytes(selectedBytes)),
+                    onDownload,
+                    mod,
+                    highlighted = true,
+                    icon = AppIcons.Download,
+                )
+            }
+            if (stacked) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    main(Modifier.fillMaxWidth())
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AppButton(stringResource(R.string.later_short), onLater, Modifier.weight(1f), icon = AppIcons.Clock)
+                        AppButton(stringResource(R.string.action_clear), onToggleAll, Modifier.weight(1f), icon = AppIcons.Close)
+                    }
+                }
+            } else {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconAction(AppIcons.Close, stringResource(R.string.action_clear), onToggleAll)
+                    IconAction(AppIcons.Clock, stringResource(R.string.later_short), onLater)
+                    main(Modifier.weight(1f))
+                }
+            }
+        }
     }
 }
 
+private val SIDE_PANEL_WIDTH = 300.dp
 private val FILE_CELL_MIN_WIDTH = 320.dp
-private val COVER_SIZE = 52.dp
+private val COVER_SIZE = 50.dp
 
 /** The shortcut to the account page, offered only while no account or keys are saved. */
 private fun openOptions(vm: MainViewModel): (() -> Unit)? =

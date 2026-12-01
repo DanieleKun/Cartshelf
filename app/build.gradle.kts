@@ -17,8 +17,8 @@ android {
         minSdk = 24
         targetSdk = 35
         // The release workflow passes the tag as -PversionName=1.2.3 and the run number as -PversionCode=N.
-        versionCode = (findProperty("versionCode") as String?)?.toIntOrNull() ?: 9
-        versionName = (findProperty("versionName") as String?) ?: "1.5.0"
+        versionCode = (findProperty("versionCode") as String?)?.toIntOrNull() ?: 10
+        versionName = (findProperty("versionName") as String?) ?: "1.6.0"
     }
 
     signingConfigs {

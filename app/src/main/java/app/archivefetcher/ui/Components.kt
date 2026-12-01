@@ -51,6 +51,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -79,6 +80,7 @@ fun FocusSurface(
     idleColor: Color = Palette.Surface,
     enabled: Boolean = true,
     role: Role = Role.Button,
+    shape: Shape = RoundedCornerShape(cornerRadius.dp),
     content: @Composable BoxScope.() -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
@@ -104,7 +106,6 @@ fun FocusSurface(
         label = "surfaceColor",
     )
     val ring by animateColorAsState(if (focused) Palette.Accent else Color.Transparent, tween(DURATION_SHORT), label = "ring")
-    val shape = RoundedCornerShape(cornerRadius.dp)
     Box(
         modifier = modifier
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)

@@ -23,15 +23,15 @@ import androidx.compose.ui.unit.dp
 import app.archivefetcher.R
 import app.archivefetcher.download.DownloadState
 
-/** Always-visible summary of the queue; opens the full list. Slides away when there are no downloads. */
+/** Summary of the downloads in progress, or of the ones that failed; opens the full list. Hidden otherwise. */
 @Composable
 fun DownloadStrip(vm: MainViewModel, modifier: Modifier = Modifier) {
     val tasks by vm.graph.downloads.tasks.collectAsState()
-    AnimatedVisibility(tasks.isNotEmpty(), enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+    AnimatedVisibility(tasks.any { it.isActive || it.state == DownloadState.Failed }, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
         val active = tasks.filter { it.isActive }
         val done = tasks.count { it.state == DownloadState.Done }
         val failed = tasks.count { it.state == DownloadState.Failed }
-        FocusSurface(onClick = { vm.open(Screen.Downloads) }, modifier = modifier.fillMaxWidth(), cornerRadius = 16) {
+        FocusSurface(onClick = { vm.openTab(Tab.Downloads) }, modifier = modifier.fillMaxWidth(), cornerRadius = 16) {
             Row(
                 Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,

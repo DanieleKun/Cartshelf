@@ -53,7 +53,6 @@ import kotlinx.coroutines.withContext
 
 sealed interface Screen {
     data object Categories : Screen
-    data class Category(val categoryId: String) : Screen
     data class Console(val consoleId: String) : Screen
     data object Filters : Screen
     data object Downloads : Screen
@@ -133,8 +132,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     var laterPicked by mutableStateOf<Set<String>>(emptySet())
         private set
 
-    /** Short message about the last action (saved for later, skipped consoles…), shown in the action bars. */
+    /** Short message about the last action (saved for later, downloads started…), shown for a moment above the navigation. */
     var notice by mutableStateOf<String?>(null)
+        private set
+
+    /** Where the "View" button of [notice] leads, if it has one. */
+    var noticeTarget by mutableStateOf<Tab?>(null)
+        private set
+
+    /** Shows [text] for a moment; [target] adds a button that opens that section. */
+    fun announce(text: String, target: Tab? = null) {
+        notice = text
+        noticeTarget = target
+    }
+
+    fun dismissNotice() {
+        notice = null
+        noticeTarget = null
+    }
 
     val indexed: StateFlow<Set<String>> get() = graph.index.indexed
     val indexProgress: StateFlow<IndexProgress> get() = graph.indexer.progress
@@ -202,8 +217,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         updateInfo = null
     }
 
+    /** The section the current stack belongs to, for the navigation bar. */
+    val tab: Tab get() = Tab.of(stack.first())
+
+    /** Back does something: a deeper screen to leave, or another section to leave for Explore. */
+    val canGoBack: Boolean get() = stack.size > 1 || (stack.first() != Screen.Categories && stack.first() != Screen.Welcome)
+
+    /** Opens a section from the navigation; choosing the current one again goes back to its first screen. */
+    fun openTab(tab: Tab) {
+        val root = tab.root
+        if (stack.size == 1 && stack[0] == root) return
+        stack.clear()
+        stack.add(root)
+    }
+
+    /** Swaps the screen on top for a sibling of the same section, such as the two halves of Downloads. */
+    fun switchTo(screen: Screen) {
+        if (current == screen) return
+        stack[stack.lastIndex] = screen
+    }
+
     fun open(screen: Screen) {
-        notice = null
         if (screen is Screen.Console) {
             val console = catalog.value.console(screen.consoleId) ?: return
             loadLibrary(console)
@@ -213,9 +247,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Returns false when already at the root, so the caller can let the system handle back. */
     fun back(): Boolean {
-        if (stack.size <= 1) return false
-        notice = null
-        stack.removeAt(stack.lastIndex)
+        if (stack.size > 1) {
+            stack.removeAt(stack.lastIndex)
+            return true
+        }
+        if (stack.first() == Screen.Categories || stack.first() == Screen.Welcome) return false
+        stack[0] = Screen.Categories
         return true
     }
 
@@ -528,7 +565,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun enqueue(console: ConsoleInfo, files: List<RomFile>) {
         viewModelScope.launch {
-            if (enqueueNow(console, files)) selected = emptySet()
+            if (enqueueNow(console, files)) {
+                selected = emptySet()
+                announce(graph.texts.plural(R.plurals.downloads_started, files.size), Tab.Downloads)
+            }
         }
     }
 
@@ -547,8 +587,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun addLater(console: ConsoleInfo, files: List<RomFile>) {
         val added = graph.later.add(files.map { LaterItem.of(console.id, console.name, it) })
         selected = emptySet()
-        notice = graph.texts.get(R.string.later_saved, added, files.size - added)
+        announce(laterSavedText(added, files.size - added), Tab.Downloads)
     }
+
+    /** "2 games saved for later", and how many were already there only when some were. */
+    private fun laterSavedText(added: Int, already: Int): String =
+        if (already > 0) graph.texts.get(R.string.later_saved, added, already) else graph.texts.plural(R.plurals.later_saved_count, added)
 
     fun toggleLaterPick(key: String) {
         laterPicked = if (key in laterPicked) laterPicked - key else laterPicked + key
@@ -574,8 +618,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val outcome = graph.laterRunner.start(items)
             laterPicked = emptySet()
-            notice = if (outcome.skipped > 0) graph.texts.get(R.string.later_started_skipped, outcome.started, outcome.skipped)
-            else graph.texts.get(R.string.later_started, outcome.started)
+            announce(
+                if (outcome.skipped > 0) graph.texts.get(R.string.later_started_skipped, outcome.started, outcome.skipped)
+                else graph.texts.get(R.string.later_started, outcome.started),
+                Tab.Downloads,
+            )
         }
     }
 
@@ -634,7 +681,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val items = picked.values.map { LaterItem.of(it.consoleId, consoleName(it.consoleId), it.file) }
         val added = graph.later.add(items)
         picked = emptyMap()
-        notice = graph.texts.get(R.string.later_saved, added, items.size - added)
+        announce(laterSavedText(added, items.size - added), Tab.Downloads)
     }
 
     fun downloadPicks() {
@@ -647,8 +694,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (console != null && enqueueNow(console, hits.map { it.file })) started += hits.size else skipped += hits.size
             }
             picked = emptyMap()
-            notice = if (skipped > 0) graph.texts.get(R.string.later_started_skipped, started, skipped)
-            else graph.texts.get(R.string.later_started, started)
+            announce(
+                if (skipped > 0) graph.texts.get(R.string.later_started_skipped, started, skipped)
+                else graph.texts.get(R.string.later_started, started),
+                Tab.Downloads,
+            )
         }
     }
 

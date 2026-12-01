@@ -4,17 +4,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -26,32 +27,42 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.archivefetcher.R
 import app.archivefetcher.addon.CatalogCategory
+import app.archivefetcher.addon.CatalogConsole
 import app.archivefetcher.data.UpdateInfo
-import androidx.compose.ui.platform.LocalContext
 
-/** The app's mark: a violet cartridge tile with the download arrow. */
+/** The app's mark: a violet cartridge with the download arrow on its label. */
 @Composable
 fun BrandMark(size: Dp = 40.dp) {
-    Box(Modifier.size(size).background(Palette.Accent, RoundedCornerShape(size * 0.28f)), contentAlignment = Alignment.Center) {
-        Icon(AppIcons.Download, contentDescription = null, tint = Palette.OnAccent, modifier = Modifier.size(size * 0.6f))
+    Box(
+        Modifier.size(size * 0.86f, size).background(Palette.Accent, ConsoleLabels.cartridgeShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(AppIcons.Download, contentDescription = null, tint = Palette.OnAccent, modifier = Modifier.size(size * 0.55f))
     }
 }
 
-/** Home: search across everything, then the platforms (Nintendo, Sony, Sega…) that the installed addons provide. */
+/**
+ * Explore: a search box, then one shelf per maker with its consoles as cartridges. A console is one tap away; the
+ * shelves scroll sideways, so even a small square screen shows several makers at once.
+ */
 @Composable
 fun CategoriesScreen(vm: MainViewModel) {
     val context = LocalContext.current
     val catalog by vm.catalog.collectAsState()
-    val later by vm.later.collectAsState()
     val indexed by vm.indexed.collectAsState()
     val consoleCount = remember(catalog) { catalog.categories.sumOf { it.consoles.size } }
     val indexedCount = remember(catalog, indexed) { catalog.categories.sumOf { c -> c.consoles.count { it.info.id in indexed } } }
@@ -64,55 +75,110 @@ fun CategoriesScreen(vm: MainViewModel) {
         vm.checkForUpdate()
         onPauseOrDispose { }
     }
+    // Landscape screens are short: the search box sits next to the name instead of under it.
+    val searchBeside = LocalAppLayout.current.wide && !catalog.isEmpty
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            BrandMark()
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.app_name), style = AppType.Title, maxLines = 1, modifier = Modifier.scrollIfLong(), overflow = TextOverflow.Clip)
-                Text(
-                    if (catalog.isEmpty) stringResource(R.string.home_subtitle_empty)
-                    else pluralStringResource(R.plurals.consoles_count, consoleCount, consoleCount),
-                    style = AppType.Caption,
-                    maxLines = 1,
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item(key = "header") {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                BrandMark(36.dp)
+                Column {
+                    Text(stringResource(R.string.app_name), style = AppType.Display, maxLines = 1)
+                    Text(
+                        if (catalog.isEmpty) stringResource(R.string.home_subtitle_empty)
+                        else pluralStringResource(R.plurals.consoles_count, consoleCount, consoleCount),
+                        style = AppType.Caption,
+                        maxLines = 1,
+                    )
+                }
+                if (searchBeside) {
+                    Box(Modifier.weight(1f).padding(start = 12.dp)) {
+                        SearchLauncher(indexedCount, consoleCount, first) { vm.openTab(Tab.Search) }
+                    }
+                }
+            }
+        }
+        vm.updateInfo?.let { info ->
+            item(key = "update") { UpdateBanner(info, onOpen = { openLink(context, info.url) }, onDismiss = { vm.dismissUpdate() }) }
+        }
+        if (catalog.isEmpty) {
+            item(key = "empty") {
+                EmptyState(
+                    AppIcons.Puzzle,
+                    stringResource(R.string.empty_catalog_title),
+                    stringResource(R.string.empty_catalog_body),
+                    action = stringResource(R.string.add_addon),
+                    onAction = { vm.open(Screen.Addons) },
+                    actionFocus = first,
+                    fillScreen = false,
                 )
             }
-            IconAction(
-                AppIcons.Clock, stringResource(R.string.later_title), { vm.open(Screen.Later) },
-                badge = later.size.takeIf { it > 0 }?.let { if (it > 99) "99+" else it.toString() },
-            )
-            IconAction(AppIcons.Puzzle, stringResource(R.string.addons), { vm.open(Screen.Addons) }, highlighted = catalog.isEmpty)
-            IconAction(AppIcons.Tune, stringResource(R.string.settings), { vm.open(Screen.Settings) })
+            return@LazyColumn
         }
-
-        vm.updateInfo?.let { info -> UpdateBanner(info, onOpen = { openLink(context, info.url) }, onDismiss = { vm.dismissUpdate() }) }
-
-        if (catalog.isEmpty) {
-            EmptyState(
-                AppIcons.Puzzle,
-                stringResource(R.string.empty_catalog_title),
-                stringResource(R.string.empty_catalog_body),
-                action = stringResource(R.string.add_addon),
-                onAction = { vm.open(Screen.Addons) },
-                actionFocus = first,
-            )
-            return@Column
+        if (!searchBeside) item(key = "search") { SearchLauncher(indexedCount, consoleCount, first) { vm.openTab(Tab.Search) } }
+        items(catalog.categories, key = { it.id }) { category ->
+            Shelf(category, indexed) { vm.open(Screen.Console(it.info.id)) }
         }
+    }
+}
 
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(CATEGORY_CELL),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.weight(1f),
-        ) {
-            item(key = "search", span = { GridItemSpan(maxLineSpan) }) {
-                SearchLauncher(indexedCount, consoleCount, first) { vm.open(Screen.Search) }
+/** One maker: its name, then its consoles side by side on a shelf. */
+@Composable
+private fun Shelf(category: CatalogCategory, indexed: Set<String>, onOpen: (CatalogConsole) -> Unit) {
+    val color = ConsoleLabels.colorOf(category.id)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.size(8.dp).background(color, CircleShape))
+            Text(category.name, style = AppType.Heading, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            Text(
+                pluralStringResource(R.plurals.consoles_count, category.consoles.size, category.consoles.size),
+                style = AppType.Caption.copy(color = Palette.TextFaint),
+                maxLines = 1,
+            )
+        }
+        Column {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp)) {
+                items(category.consoles, key = { it.info.id }) { console ->
+                    CartridgeTile(console, color, console.info.id in indexed) { onOpen(console) }
+                }
             }
-            item(key = "platforms", span = { GridItemSpan(maxLineSpan) }) {
-                Overline(stringResource(R.string.home_platforms), Modifier.padding(top = 6.dp, start = 2.dp))
-            }
-            itemsIndexed(catalog.categories, key = { _, category -> category.id }) { _, category ->
-                CategoryCard(category) { vm.open(Screen.Category(category.id)) }
+            // The plank the cartridges stand on.
+            Box(Modifier.fillMaxWidth().height(4.dp).background(Palette.SurfaceHigh, RoundedCornerShape(2.dp)))
+        }
+    }
+}
+
+/** A console as a cartridge: the maker's colour on the label strip, the short name big, the full name below. */
+@Composable
+private fun CartridgeTile(console: CatalogConsole, color: Color, searchable: Boolean, onClick: () -> Unit) {
+    val info = console.info
+    FocusSurface(
+        onClick,
+        Modifier.width(CARTRIDGE_WIDTH).height(CARTRIDGE_HEIGHT),
+        idleColor = lerp(Palette.Surface, color, 0.10f),
+        shape = ConsoleLabels.cartridgeShape,
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxWidth().height(7.dp).background(color))
+            Column(Modifier.fillMaxSize().padding(horizontal = 9.dp, vertical = 8.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                Text(
+                    ConsoleLabels.label(info.id, info.name),
+                    color = Palette.Text,
+                    fontFamily = BrandFont,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.5).sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Clip,
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(ConsoleLabels.shortName(info.name), style = AppType.Caption.copy(color = Palette.TextDim), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (searchable) Box(Modifier.size(5.dp).background(Palette.Success, CircleShape))
+                }
             }
         }
     }
@@ -141,98 +207,29 @@ private fun UpdateBanner(info: UpdateInfo, onOpen: () -> Unit, onDismiss: () -> 
     }
 }
 
-/** Looks like a search field; opens the search screen, where the real field is. */
+/** Looks like a search field; opens the Search section, where the real field is. */
 @Composable
 private fun SearchLauncher(indexed: Int, total: Int, focus: FocusRequester, onClick: () -> Unit) {
-    FocusSurface(onClick, Modifier.fillMaxWidth(), focusRequester = focus, cornerRadius = 16) {
+    FocusSurface(onClick, Modifier.fillMaxWidth(), focusRequester = focus, cornerRadius = 18, idleColor = Palette.SurfaceHigh) {
         Row(
-            Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+            Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Icon(AppIcons.Search, contentDescription = null, tint = Palette.Accent, modifier = Modifier.size(22.dp))
             Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.search_hint_all), style = AppType.Label, maxLines = 1, modifier = Modifier.scrollIfLong(), overflow = TextOverflow.Clip)
+                Text(stringResource(R.string.search_hint_all), style = AppType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     if (indexed >= total) stringResource(R.string.home_search_ready)
                     else stringResource(R.string.home_search_partial, indexed, total),
                     style = AppType.Caption,
-                    maxLines = 1, modifier = Modifier.scrollIfLong(),
-                    overflow = TextOverflow.Clip,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
     }
 }
 
-@Composable
-private fun CategoryCard(category: CatalogCategory, onClick: () -> Unit) {
-    FocusSurface(onClick, Modifier.fillMaxWidth(), cornerRadius = 16) {
-        Row(
-            Modifier.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Monogram(category.name)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(category.name, style = AppType.Heading, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(
-                    pluralStringResource(R.plurals.consoles_count, category.consoles.size, category.consoles.size),
-                    style = AppType.Caption,
-                )
-            }
-        }
-    }
-}
-
-/** Second level: the consoles of one maker, one per row. */
-@Composable
-fun CategoryScreen(vm: MainViewModel, screen: Screen.Category) {
-    val catalog by vm.catalog.collectAsState()
-    val indexed by vm.indexed.collectAsState()
-    val category = catalog.category(screen.categoryId)
-    ScreenFrame(
-        title = category?.name.orEmpty(),
-        subtitle = category?.let { pluralStringResource(R.plurals.consoles_count, it.consoles.size, it.consoles.size) },
-        onBack = { vm.back() },
-    ) {
-        if (category == null) {
-            EmptyState(AppIcons.Warning, stringResource(R.string.console_not_found), tint = Palette.Warning)
-            return@ScreenFrame
-        }
-        val first = remember { FocusRequester() }
-        LaunchedEffect(category.id) { first.requestFocusWhenReady() }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
-            itemsIndexed(category.consoles, key = { _, console -> console.info.id }) { index, console ->
-                FocusSurface(
-                    onClick = { vm.open(Screen.Console(console.info.id)) },
-                    focusRequester = if (index == 0) first else null,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Monogram(console.info.name, size = 40.dp)
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(console.info.name, style = AppType.Label, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    pluralStringResource(R.plurals.collections_count, console.entries.size, console.entries.size),
-                                    style = AppType.Caption,
-                                )
-                                if (console.info.id in indexed) {
-                                    Pill(stringResource(R.string.badge_searchable), Palette.Success, Palette.Success.copy(alpha = 0.12f))
-                                }
-                            }
-                        }
-                        Icon(AppIcons.ChevronRight, contentDescription = null, tint = Palette.TextFaint, modifier = Modifier.size(22.dp))
-                    }
-                }
-            }
-        }
-    }
-}
-
-private val CATEGORY_CELL = 220.dp
+private val CARTRIDGE_WIDTH = 104.dp
+private val CARTRIDGE_HEIGHT = 120.dp

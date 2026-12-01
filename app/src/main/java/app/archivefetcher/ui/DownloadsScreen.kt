@@ -1,5 +1,7 @@
 package app.archivefetcher.ui
 
+import androidx.compose.foundation.layout.Column
+import app.archivefetcher.data.GameTitles
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,12 +33,14 @@ fun DownloadsScreen(vm: MainViewModel) {
     ScreenFrame(
         title = stringResource(R.string.downloads),
         subtitle = stringResource(R.string.downloads_summary, tasks.count { it.isActive }, tasks.size),
-        onBack = { vm.back() },
+        onBack = if (vm.stack.size > 1) ({ vm.back() }) else null,
         actions = { if (finished > 0) AppButton(stringResource(R.string.clear_done), { manager.clearFinished() }) },
     ) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        DownloadsSwitch(vm, later = false)
         if (tasks.isEmpty()) {
             EmptyState(AppIcons.Download, stringResource(R.string.downloads_empty_title), stringResource(R.string.downloads_empty), tint = Palette.TextDim)
-            return@ScreenFrame
+            return@Column
         }
         val firstAction = remember { FocusRequester() }
         LaunchedEffect(tasks.firstOrNull()?.id) { firstAction.requestFocusWhenReady() }
@@ -50,6 +54,7 @@ fun DownloadsScreen(vm: MainViewModel) {
                     onCancel = { manager.cancel(task.id) },
                 )
             }
+        }
         }
     }
 }
@@ -65,11 +70,11 @@ private fun TaskCard(
     val color = statusColor(task)
     Panel(border = if (task.state == DownloadState.Failed) Palette.Danger.copy(alpha = 0.4f) else Palette.Outline) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Pill(task.consoleName, Palette.Accent, Palette.AccentSoft)
+            Pill(ConsoleLabels.shortName(task.consoleName), Palette.Accent, Palette.AccentSoft)
             if (task.state == DownloadState.Done) Icon(AppIcons.Check, contentDescription = null, tint = Palette.Success, modifier = Modifier.size(16.dp))
             if (task.state == DownloadState.Failed) Icon(AppIcons.Warning, contentDescription = null, tint = Palette.Danger, modifier = Modifier.size(16.dp))
         }
-        Text(task.fileName, style = AppType.Body, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        Text(GameTitles.displayTitle(task.fileName), style = AppType.Label, maxLines = 2, overflow = TextOverflow.Ellipsis)
         ProgressBar(task.progress, color = if (task.state == DownloadState.Failed) Palette.Danger else if (task.state == DownloadState.Done) Palette.Success else Palette.Accent)
         Text(statusLine(task), style = AppType.Caption.copy(color = color))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

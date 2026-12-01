@@ -51,7 +51,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) handleAddonLink(intent)
         setContent {
             AppTheme {
-                BackHandler(enabled = viewModel.stack.size > 1) { viewModel.back() }
+                BackHandler(enabled = viewModel.canGoBack) { viewModel.back() }
                 BrowseHost(
                     viewModel,
                     Modifier

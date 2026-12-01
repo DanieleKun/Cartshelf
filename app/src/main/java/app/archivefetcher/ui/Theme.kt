@@ -4,8 +4,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import app.archivefetcher.R
 import androidx.compose.ui.unit.sp
 
 /**
@@ -36,16 +41,27 @@ object Palette {
     )
 }
 
+/**
+ * Space Grotesk (SIL Open Font License) for names and titles: a touch of character where the eye lands first. Body
+ * text keeps the system font, which reads best in long lines. One variable font file covers every weight.
+ */
+@OptIn(ExperimentalTextApi::class)
+val BrandFont = FontFamily(
+    Font(R.font.space_grotesk, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+    Font(R.font.space_grotesk, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
+    Font(R.font.space_grotesk, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
+)
+
 /** Text styles, from the largest to the smallest. Sizes stay readable on a 3.5" square screen at arm's length. */
 object AppType {
-    val Display = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp, color = Palette.Text)
-    val Title = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp, color = Palette.Text)
-    val Heading = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Palette.Text)
+    val Display = TextStyle(fontFamily = BrandFont, fontSize = 27.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp, color = Palette.Text)
+    val Title = TextStyle(fontFamily = BrandFont, fontSize = 21.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp, color = Palette.Text)
+    val Heading = TextStyle(fontFamily = BrandFont, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.1).sp, color = Palette.Text)
     val Body = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, color = Palette.Text)
     val BodyDim = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, color = Palette.TextDim)
     val Label = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Palette.Text)
     val Caption = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, color = Palette.TextDim)
-    val Overline = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp, color = Palette.TextFaint)
+    val Overline = TextStyle(fontFamily = BrandFont, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.4.sp, color = Palette.TextFaint)
 }
 
 @Composable
